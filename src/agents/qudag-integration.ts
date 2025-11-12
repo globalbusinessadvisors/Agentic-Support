@@ -553,28 +553,28 @@ export class QuDAGSwarmOrchestrator extends EventEmitter {
     if (this.activeAgents.size >= this.swarmConfig.maxAgents) {
       throw new Error('Maximum agent limit reached');
     }
-    
+
     const agentId = uuidv4();
-    const agent = {
+    const agent: any = {
       id: agentId,
       type,
       capabilities,
       status: 'active',
       createdAt: new Date()
     };
-    
+
     this.activeAgents.set(agentId, agent);
-    
+
     // If using dark addressing, assign dark address
     if (this.swarmConfig.darkAddressing && this.qdagInstance) {
       const darkAddress = `agent-${agentId.substring(0, 8)}.dark`;
       await QuDAG.registerAddress(darkAddress);
-      agent['darkAddress'] = darkAddress;
+      agent.darkAddress = darkAddress;
     }
-    
+
     this.logger.info(`Spawned agent ${agentId} of type ${type}`);
     this.emit('agentSpawned', agent);
-    
+
     return agentId;
   }
   

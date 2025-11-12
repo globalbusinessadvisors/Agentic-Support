@@ -52,6 +52,23 @@ export interface RateLimitEntry {
   windowEnd: Date;
 }
 
+export interface QuDAGExecution {
+  id: string;
+  graphId: string;
+  issueNumber?: number;
+  emailMessageId?: string;
+  status: 'pending' | 'running' | 'completed' | 'failed';
+  nodeCount: number;
+  decisionsCount: number;
+  consensusScore?: number;
+  recommendation?: string;
+  executionTimeMs?: number;
+  errorMessage?: string;
+  metadata?: string;
+  createdAt: Date;
+  completedAt?: Date;
+}
+
 export class Database {
   public db: BetterSqlite3.Database;
   
@@ -173,13 +190,39 @@ export class Database {
         usage_count INTEGER DEFAULT 0,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       );
-      
+
       CREATE INDEX IF NOT EXISTS idx_template_category ON agent_templates(category);
+    `);
+
+    // QuDAG Execution History Table
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS qudag_executions (
+        id TEXT PRIMARY KEY,
+        graph_id TEXT NOT NULL,
+        issue_number INTEGER,
+        email_message_id TEXT,
+        status TEXT CHECK(status IN ('pending', 'running', 'completed', 'failed')) NOT NULL,
+        node_count INTEGER DEFAULT 0,
+        decisions_count INTEGER DEFAULT 0,
+        consensus_score REAL,
+        recommendation TEXT,
+        execution_time_ms INTEGER,
+        error_message TEXT,
+        metadata TEXT,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        completed_at DATETIME,
+        FOREIGN KEY (email_message_id) REFERENCES email_messages(id)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_qudag_graph_id ON qudag_executions(graph_id);
+      CREATE INDEX IF NOT EXISTS idx_qudag_issue ON qudag_executions(issue_number);
+      CREATE INDEX IF NOT EXISTS idx_qudag_status ON qudag_executions(status);
+      CREATE INDEX IF NOT EXISTS idx_qudag_created ON qudag_executions(created_at);
     `);
   }
   
   // Email Message Operations
-  insertEmailMessage(message: Omit<EmailMessage, 'createdAt'>): EmailMessage {
+  insertEmailMessage(message: Omit<EmailMessage, 'id' | 'createdAt'>): EmailMessage {
     const stmt = this.db.prepare(`
       INSERT INTO email_messages (
         id, message_id, thread_id, in_reply_to, references,
@@ -313,7 +356,121 @@ export class Database {
     
     return true;
   }
-  
+
+  // QuDAG Execution Operations
+  insertQuDAGExecution(execution: Omit<QuDAGExecution, 'id' | 'createdAt'>): QuDAGExecution {
+    const stmt = this.db.prepare(`
+      INSERT INTO qudag_executions (
+        id, graph_id, issue_number, email_message_id, status,
+        node_count, decisions_count, consensus_score, recommendation,
+        execution_time_ms, error_message, metadata
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const id = require('uuid').v4();
+    stmt.run(
+      id,
+      execution.graphId,
+      execution.issueNumber || null,
+      execution.emailMessageId || null,
+      execution.status,
+      execution.nodeCount || 0,
+      execution.decisionsCount || 0,
+      execution.consensusScore || null,
+      execution.recommendation || null,
+      execution.executionTimeMs || null,
+      execution.errorMessage || null,
+      execution.metadata || null
+    );
+
+    return this.getQuDAGExecution(id)!;
+  }
+
+  getQuDAGExecution(id: string): QuDAGExecution | undefined {
+    const stmt = this.db.prepare('SELECT * FROM qudag_executions WHERE id = ?');
+    const row = stmt.get(id) as any;
+
+    if (!row) return undefined;
+
+    return this.mapQuDAGExecutionRow(row);
+  }
+
+  getQuDAGExecutionsByIssue(issueNumber: number): QuDAGExecution[] {
+    const stmt = this.db.prepare('SELECT * FROM qudag_executions WHERE issue_number = ? ORDER BY created_at DESC');
+    const rows = stmt.all(issueNumber) as any[];
+
+    return rows.map(row => this.mapQuDAGExecutionRow(row));
+  }
+
+  updateQuDAGExecutionStatus(
+    id: string,
+    status: 'pending' | 'running' | 'completed' | 'failed',
+    errorMessage?: string
+  ): void {
+    const stmt = this.db.prepare(`
+      UPDATE qudag_executions
+      SET status = ?,
+          error_message = ?,
+          completed_at = CASE WHEN ? IN ('completed', 'failed') THEN CURRENT_TIMESTAMP ELSE NULL END
+      WHERE id = ?
+    `);
+
+    stmt.run(status, errorMessage || null, status, id);
+  }
+
+  updateQuDAGExecutionResults(
+    id: string,
+    results: {
+      consensusScore?: number;
+      recommendation?: string;
+      executionTimeMs?: number;
+      metadata?: string;
+    }
+  ): void {
+    const stmt = this.db.prepare(`
+      UPDATE qudag_executions
+      SET consensus_score = ?,
+          recommendation = ?,
+          execution_time_ms = ?,
+          metadata = ?
+      WHERE id = ?
+    `);
+
+    stmt.run(
+      results.consensusScore || null,
+      results.recommendation || null,
+      results.executionTimeMs || null,
+      results.metadata || null,
+      id
+    );
+  }
+
+  getRecentQuDAGExecutions(limit: number = 50): QuDAGExecution[] {
+    const stmt = this.db.prepare('SELECT * FROM qudag_executions ORDER BY created_at DESC LIMIT ?');
+    const rows = stmt.all(limit) as any[];
+
+    return rows.map(row => this.mapQuDAGExecutionRow(row));
+  }
+
+  private mapQuDAGExecutionRow(row: any): QuDAGExecution {
+    return {
+      id: row.id,
+      graphId: row.graph_id,
+      issueNumber: row.issue_number,
+      emailMessageId: row.email_message_id,
+      status: row.status,
+      nodeCount: row.node_count || 0,
+      decisionsCount: row.decisions_count || 0,
+      consensusScore: row.consensus_score,
+      recommendation: row.recommendation,
+      executionTimeMs: row.execution_time_ms,
+      errorMessage: row.error_message,
+      metadata: row.metadata,
+      createdAt: new Date(row.created_at),
+      completedAt: row.completed_at ? new Date(row.completed_at) : undefined
+    };
+  }
+
   close() {
     this.db.close();
   }

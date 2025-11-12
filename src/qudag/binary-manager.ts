@@ -131,7 +131,7 @@ async function downloadBinary(): Promise<void> {
     await tar.extract({
       file: tempFile,
       cwd: binaryDir,
-      filter: (path) => path.endsWith(binaryName)
+      filter: (path: string) => path.endsWith(binaryName)
     });
     
     // Make the binary executable on Unix-like systems

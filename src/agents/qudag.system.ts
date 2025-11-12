@@ -77,7 +77,7 @@ export abstract class BaseAgent extends EventEmitter {
     });
   }
   
-  abstract async process(input: any): Promise<AgentDecision>;
+  abstract process(input: any): Promise<AgentDecision>;
   
   protected evaluateConfidence(result: any): number {
     // Base confidence evaluation - override in subclasses
@@ -399,7 +399,7 @@ export class AutoReplyAgent extends BaseAgent {
       confidence,
       reasoning: response ? 'Found matching response in knowledge base' : 'No suitable response found',
       requiresHumanApproval: !response || confidence < config.agent.confidenceThreshold,
-      suggestedResponse: response,
+      suggestedResponse: response || undefined,
       metadata: { intent: input.intent }
     };
     

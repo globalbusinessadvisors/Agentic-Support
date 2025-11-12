@@ -239,11 +239,53 @@ router.post('/admin/approve-action/:id', async (req: Request, res: Response) => 
           const originalMessage = db.db.prepare(
             'SELECT * FROM email_messages WHERE github_issue_number = ? LIMIT 1'
           ).get(action.issueNumber) as any;
-          
-          if (originalMessage) {
-            // Send the approved reply
-            // Implementation depends on stored metadata
-            logger.info(`Executing approved auto-reply for issue #${action.issueNumber}`);
+
+          if (originalMessage && action.metadata) {
+            try {
+              const metadata = typeof action.metadata === 'string'
+                ? JSON.parse(action.metadata)
+                : action.metadata;
+
+              const suggestedResponse = metadata.suggestedResponse || metadata.response;
+
+              if (suggestedResponse) {
+                // Post comment to GitHub issue
+                await githubService.addComment(
+                  action.issueNumber,
+                  `**Automated Response:**\n\n${suggestedResponse}\n\n---\n*This response was approved by a human reviewer.*`
+                );
+
+                // Send email reply
+                await gmailService.sendEmail({
+                  to: originalMessage.from_email,
+                  subject: `Re: ${originalMessage.subject}`,
+                  text: suggestedResponse,
+                  inReplyTo: originalMessage.message_id,
+                  references: originalMessage.references || originalMessage.message_id
+                });
+
+                // Store outbound message in database
+                db.insertEmailMessage({
+                  messageId: `${uuidv4()}@${config.gmail.domain}`,
+                  threadId: originalMessage.thread_id,
+                  inReplyTo: originalMessage.message_id,
+                  references: originalMessage.references || originalMessage.message_id,
+                  from: config.gmail.supportEmail,
+                  to: originalMessage.from_email,
+                  subject: `Re: ${originalMessage.subject}`,
+                  body: suggestedResponse,
+                  githubIssueNumber: action.issueNumber,
+                  direction: 'outbound',
+                  status: 'processed'
+                });
+
+                logger.info(`Successfully executed approved auto-reply for issue #${action.issueNumber}`);
+              } else {
+                logger.warn(`No suggested response found in metadata for action ${id}`);
+              }
+            } catch (error) {
+              logger.error(`Error executing auto-reply for issue #${action.issueNumber}:`, error);
+            }
           }
         }
       }

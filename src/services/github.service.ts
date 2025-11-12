@@ -136,7 +136,7 @@ export class GitHubService {
         issue_number: issueNumber
       });
       
-      return response.data.map(comment => ({
+      return response.data.map((comment: any) => ({
         id: comment.id,
         body: comment.body || '',
         user: {

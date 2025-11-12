@@ -38,7 +38,7 @@ beforeEach(() => {
 });
 
 // Global test utilities
-global.testUtils = {
+(global as any).testUtils = {
   generateEmail: () => ({
     messageId: `${Date.now()}@test.com`,
     threadId: `thread-${Date.now()}`,

@@ -216,10 +216,10 @@ export class GmailService extends EventEmitter {
       envelope: true,
       flags: true
     })) {
-      if (!message.flags.has('\\Seen')) {
+      if (message.flags && !message.flags.has('\\Seen')) {
         const parsed = await this.parseImapMessage(message);
         messages.push(parsed);
-        
+
         // Mark as read
         await this.imapClient!.messageFlagsAdd(message.seq, ['\\Seen']);
       }
